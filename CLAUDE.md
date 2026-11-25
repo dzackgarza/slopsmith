@@ -70,8 +70,9 @@ The fix is `context["load_sibling"](name)`, which loads the sibling under a name
 def setup(app, context):
     extractor = context["load_sibling"]("extractor")
     PsarcReader = extractor.PsarcReader
-    # …
 ```
+
+The rest of `setup` then uses `PsarcReader` as before.
 
 Notes:
 - `name` is a bare module name — no `.py` suffix, no slashes, no `.`. The helper raises `ValueError` for path traversal / format issues and `ImportError` for missing files.
@@ -103,38 +104,22 @@ Plugins that want to replace the main highway's draw function (per panel, per se
 window.slopsmithViz_my_viz = function () {
     return {
         init(canvas, bundle) {
-            // One-time setup. Own your getContext() call here —
-            // acquire '2d' or 'webgl' depending on the renderer.
             this.ctx = canvas.getContext('2d');
         },
         draw(bundle) {
-            // Called each requestAnimationFrame tick by the factory.
-            // `bundle` is a snapshot with: currentTime, songInfo, isReady,
-            // notes, chords, anchors (all difficulty-filter-aware),
-            // beats, sections, chordTemplates, stringCount, lyrics,
-            // toneChanges, toneBase, mastery, hasPhraseData, inverted,
-            // lefty, renderScale, lyricsVisible, plus the 2D coordinate
-            // helpers project and fretX. `stringCount` is the active
-            // arrangement's string count (4 for bass, 6 for guitar,
-            // 7+ for extended-range GP imports — size string-indexed
-            // geometry against this, not a hardcoded 6). If your
-            // renderer needs lefty-aware text rendering, check
-            // bundle.lefty and apply the mirror transform yourself —
-            // a bundle-level helper isn't provided because it would
-            // need your renderer's own context, not the factory's.
         },
         resize(w, h) {
-            // Optional. Canvas dims already updated; re-create WebGL
-            // framebuffers / reset 2D transforms here.
         },
         destroy() {
-            // Optional. Release resources, remove DOM nodes, null refs.
-            // Called before setRenderer() swaps to another renderer
-            // and on highway.stop().
         },
     };
 };
 ```
+
+- `init(canvas, bundle)` is one-time setup. Own your `getContext()` call here: acquire `'2d'` or `'webgl'` depending on the renderer.
+- `draw(bundle)` is called each `requestAnimationFrame` tick by the factory. `bundle` is a snapshot with: `currentTime`, `songInfo`, `isReady`, `notes`, `chords`, `anchors` (all difficulty-filter-aware), `beats`, `sections`, `chordTemplates`, `stringCount`, `lyrics`, `toneChanges`, `toneBase`, `mastery`, `hasPhraseData`, `inverted`, `lefty`, `renderScale`, `lyricsVisible`, plus the 2D coordinate helpers `project` and `fretX`. `stringCount` is the active arrangement's string count (4 for bass, 6 for guitar, 7+ for extended-range GP imports); size string-indexed geometry against it, not a hardcoded 6. If your renderer needs lefty-aware text rendering, check `bundle.lefty` and apply the mirror transform yourself. No bundle-level helper is provided, because it would need your renderer's own context, not the factory's.
+- `resize(w, h)` is optional. The canvas dimensions are already updated; re-create WebGL framebuffers or reset 2D transforms here.
+- `destroy()` is optional. Release resources, remove DOM nodes and null references. It is called before `setRenderer()` swaps to another renderer, and on `highway.stop()`.
 
 Selecting this plugin in the main-player viz picker — or in splitscreen's per-panel picker — calls `highway.setRenderer(factory())` on the existing highway instance. The built-in 2D highway is the default renderer and is restored by passing nullish — `setRenderer(null)` and `setRenderer(undefined)` both work (the implementation gates on `r == null`). Splitscreen panels create one `createHighway()` per panel and each independently consults the picker, so N panels can run different renderers (or N copies of the same renderer with different arrangements) without coordination.
 
@@ -164,7 +149,7 @@ The viz picker prepends an "Auto (match arrangement)" entry that is the default 
 Declare the predicate as a static on the factory (not the instance) so core can evaluate it without constructing a throwaway renderer:
 
 ```js
-window.slopsmithViz_piano = function () { /* ... */ };
+window.slopsmithViz_piano = function () { return pianoRenderer(); };
 window.slopsmithViz_piano.matchesArrangement = function (songInfo) {
     return /keys|piano|synth/i.test((songInfo && songInfo.arrangement) || '');
 };
@@ -272,10 +257,12 @@ Sloppak is the preferred format for new features. The [Sloppak Converter plugin]
 
 ## Testing
 
+Run all tests, one file, or the tests that match a pattern:
+
 ```bash
-pytest                         # Run all tests
-pytest tests/test_song.py -v   # Specific file
-pytest -k "round_trip" -v      # Pattern match
+pytest
+pytest tests/test_song.py -v
+pytest -k "round_trip" -v
 ```
 
 - Framework: pytest
@@ -287,13 +274,13 @@ pytest -k "round_trip" -v      # Pattern match
 
 - **`VERSION`** (repo root) — single source of truth; plain semver string (e.g. `0.2.4`). Bind-mounted into the container and copied by the Dockerfile so it's always available at `/app/VERSION`.
 - **`GET /api/version`** — returns `{"version": "<contents of VERSION>"}`. Displayed as a badge in the navbar.
-- **Auto-sync** — `.github/workflows/sync-version.yml` rewrites `VERSION` via a `repository_dispatch` (`desktop-released`) fired from `slopsmith-desktop`'s release job. As an explicit automation-only exception to the "Never push directly to main" rule in Git Workflow below, the sync job commits straight to `main` as `github-actions[bot]` (version bumps are mechanical; the PR round-trip adds no signal). Human contributors must still go through feature branches + PRs. No manual VERSION edits needed. Use the workflow's `workflow_dispatch` trigger with `version: X.Y.Z` for manual runs (recovery / out-of-band bumps).
-- **`CHANGELOG.md`** — follows [Keep a Changelog](https://keepachangelog.com/) format. Update the `[Unreleased]` section with each PR; when `slopsmith-desktop` cuts a release, rename `[Unreleased]` to the new version + date (the VERSION bump itself is automated).
+- **Auto-sync** — `.github/workflows/sync-version.yml` rewrites `VERSION` via a `repository_dispatch` (`desktop-released`) fired from `slopsmith-desktop`'s release job. The sync job commits straight to `main` as `github-actions[bot]`. No manual VERSION edits needed. Use the workflow's `workflow_dispatch` trigger with `version: X.Y.Z` for manual runs (recovery / out-of-band bumps).
+- **`CHANGELOG.md`** — follows [Keep a Changelog](https://keepachangelog.com/) format. Update the `[Unreleased]` section with each change; when `slopsmith-desktop` cuts a release, rename `[Unreleased]` to the new version + date (the VERSION bump itself is automated).
 
 ## Git Workflow
 
-- **Never push directly to main** — always create a feature branch and open a PR
-- **Upstream remote** — set `upstream` to the canonical Slopsmith repository; `origin` is your fork
+- **Work lands on `main`** — commit to `main` and push to `origin`, the `dzackgarza/slopsmith` fork
+- **Upstream remote** — `upstream` is the canonical Slopsmith repository (`sorenlyulf/slopsmith`); merge from it to take its changes
 - **Plugins are gitlinks** — each plugin in `plugins/` is typically its own git repo (submodule or clone). Branch switches on the main repo can clobber plugin directories. Use `git update-index --assume-unchanged` for plugin dirs if needed.
 - **Commit style** — short imperative subject line, blank line, then body explaining *why*
 
