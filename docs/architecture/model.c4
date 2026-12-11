@@ -1,0 +1,558 @@
+// Canonical semantic model; native exports are generated with LikeC4 1.61.1.
+specification {
+  element repository
+  element application
+  element library
+  element subsystem
+  element datastore { style { shape cylinder } }
+  element externalProcess
+  element externalService
+  element actor
+  tag owned
+  tag upstream
+  tag external
+  tag generated
+  tag build
+  tag test
+  tag legacy
+}
+
+model {
+  project = repository "Slopsmith" {
+    #owned
+    description "A browser music-practice application that indexes Rocksmith PSARC and open Sloppak song packages, streams arrangement data over WebSockets, and plays synchronized audio with a canvas note highway. Reusable conversion libraries and command-line tools import Guitar Pro/MIDI, package CDLC, retune songs, and separate stems. Installed plugins can extend both FastAPI routes and the browser."
+    technology "Python; FastAPI; SQLite; browser JavaScript; F#/.NET adapter"
+    metadata {
+      sourcePaths ["server.py", "static/index.html", "static/app.js", "Dockerfile"]
+      ownership "GitHub identifies a fork of sorenlyulf/slopsmith. The inherited server, browser player and conversion libraries remain the application and are all covered. This map describes the maintained fork at the inspected revision without claiming a per-line upstream/local diff. Rocksmith2014.NET is acquired externally during Docker build; only the RsCli adapter is tracked here. Plugin implementations and audio/song libraries are external runtime inputs, not vendored application code."
+      sourceRevision "c3be92c3828a6af54653b117a88b8561ca52e57e"
+    }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py"
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/index.html "static/index.html"
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/app.js "static/app.js"
+    service = application "HTTP and streaming service" {
+      #owned, #upstream
+      description "FastAPI composition, startup threads and API surface. The monolithic server is decomposed below by state and responsibilities."
+      technology "FastAPI; asyncio; threads"
+      metadata {
+        sourcePaths ["server.py"]
+        ownership "Repository-maintained implementation in inspected tree"
+      }
+      link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py"
+      lifecycle = subsystem "Startup, configuration and scans" {
+        #owned
+        description "Resolves DLC_DIR then config.json, creates persistent cache directories, registers plugin APIs, loads plugin context and starts recursive library scans. Scans inspect PSARC metadata in memory where possible, fall back to extraction, inspect Sloppak manifests and update mtime/size-keyed metadata through eight workers; a periodic thread rescans every five minutes. Settings merge validated partial updates into config.json."
+        technology "ThreadPoolExecutor; threading; JSON"
+        metadata {
+          sourcePaths ["server.py"]
+          state "CONFIG_DIR/config.json; scan progress and thread state"
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py"
+      }
+      catalogue = datastore "Library index and practice records" {
+        #owned
+        description "MetadataDB owns a WAL SQLite connection, schema/migration, per-file metadata cache, search/pagination/sort, artist/album grouping, favorites and saved A-B loops. Metadata editing changes index rows; it does not rewrite song archive metadata. Art uploads decode images into a PNG cache."
+        technology "sqlite3; Pillow"
+        metadata {
+          sourcePaths ["server.py"]
+          state "web_library.db songs/favorites/loops; art_cache"
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py"
+      }
+      streaming = subsystem "Highway protocol and media serving" {
+        #owned
+        description "Loads cached PSARC or Sloppak songs in an executor, selects arrangement, obtains audio, and sends song_info, beats, sections, anchors, chord templates, lyrics, tone changes, chunked notes/chords, optional phrase levels and ready. Keeps a loading heartbeat while preparation runs and serves cached audio and Sloppak assets through HTTP."
+        technology "WebSocket JSON; FileResponse; asyncio executor"
+        metadata {
+          sourcePaths ["server.py"]
+          state "Five-minute extracted-song cache, bounded old entries; persistent converted audio and Sloppak caches"
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py"
+      }
+      retuning = subsystem "Retuning progress session" {
+        #owned
+        description "Accepts a target/tuning compatibility request, rejects Sloppak inputs, runs retune_to_standard in a worker, relays queued progress over WebSocket and indexes a resulting archive. The actual converter called is the E-standard converter; the request target affects eligibility and output naming but is not passed into a generalized target-tuning algorithm."
+        technology "WebSocket; worker executor"
+        metadata {
+          sourcePaths ["server.py", "lib/retune.py"]
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py"
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/retune.py "lib/retune.py"
+      }
+    }
+    browser = application "Browser application" {
+      #owned, #upstream
+      description "Library/settings screens, playback controls, chart receiver and extensible visualization share window.slopsmith and the HTML media element."
+      technology "JavaScript; DOM; Canvas; HTMLAudioElement"
+      metadata {
+        sourcePaths ["static/app.js", "static/highway.js", "static/index.html"]
+        ownership "Repository-maintained implementation in inspected tree"
+      }
+      link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/app.js "static/app.js"
+      link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/highway.js "static/highway.js"
+      link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/index.html "static/index.html"
+      library = subsystem "Library, favorites and settings state" {
+        #owned
+        description "Fetches paginated grid/tree catalogue data, uses request epochs to discard stale filter results, manages infinite scroll and favorites, edits cached metadata/art, polls scan status and invokes retuning/plugin update actions. Settings include DLC directory, default arrangement, remote Demucs URL, mastery and audiovisual offset."
+        technology "fetch; DOM; IntersectionObserver"
+        metadata {
+          sourcePaths ["static/app.js"]
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/app.js "static/app.js"
+      }
+      playback = subsystem "Audio clock and practice controls" {
+        #owned
+        description "Owns song/arrangement selection, pause/play, volume, speed, seeking, saved A-B loops and count-in. A 60 Hz timer supplies media currentTime to the highway; count-in temporarily animates rewind and uses Web Audio oscillators for clicks. Arrangement switches reconnect chart data while restoring playback time."
+        technology "HTMLAudioElement; AudioContext; timers"
+        metadata {
+          sourcePaths ["static/app.js"]
+          state "Current song and loop; localStorage volume; server-persisted saved loops and master difficulty"
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/app.js "static/app.js"
+      }
+      protocol = subsystem "Chart state and mastery filtering" {
+        #owned
+        description "Receives typed WebSocket messages into notes/chords/beats/lyrics/sections/anchors/templates/phrases, emits song lifecycle events and sets readiness. Builds per-phrase difficulty slices from mastery, clamps string counts and exposes timing/chart APIs to player and plugins."
+        technology "WebSocket; JavaScript arrays"
+        metadata {
+          sourcePaths ["static/highway.js"]
+          state "Per-song chart buffers, ready flag, phrase filters and audiovisual offset"
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/highway.js "static/highway.js"
+      }
+      rendering = subsystem "Canvas highway and renderer lifecycle" {
+        #owned
+        description "Projects future notes/frets in perspective, draws strings/beats/sustains/techniques/chord chains/fret previews and lyrics, and applies left-handed/inverted/quality options. Renderer objects receive init/draw/resize/destroy and a chart bundle; repeated draw failure or failed initialization returns selection to the built-in renderer."
+        technology "Canvas 2D; requestAnimationFrame"
+        metadata {
+          sourcePaths ["static/highway.js"]
+          state "Renderer lifecycle, draw hooks, chord WeakMap cache, localStorage display options"
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/highway.js "static/highway.js"
+      }
+      extensions = subsystem "Plugin UI and visualization registry" {
+        #owned
+        description "Fetches manifest summaries, installs navigation/screens/scripts/settings HTML, and publishes the window.slopsmith event/navigation API. Visualization selection resolves registered renderers, supports automatic instrument matching and mirrors choice in localStorage. Plugin JavaScript runs in the same page."
+        technology "DOM script insertion; EventTarget; renderer registry"
+        metadata {
+          sourcePaths ["static/app.js"]
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/app.js "static/app.js"
+      }
+    }
+    plugins = subsystem "Server plugin loading and management" {
+      #owned, #upstream
+      description "Discovers plugin.json under user-configured and built-in directories with user precedence, installs requirements into persistent pip_packages, imports route modules and calls setup(app, context). Namespaced sibling loading isolates import names but copied context shares database and callable objects. HTTP APIs expose assets, git update checks and git stash/pull operations; route code executes in the server interpreter."
+      technology "importlib; pip subprocess; git subprocess"
+      metadata {
+        sourcePaths ["plugins/__init__.py"]
+        state "LOADED_PLUGINS; module cache; persistent pip_packages"
+        ownership "Repository-maintained implementation in inspected tree"
+      }
+      link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/plugins/__init__.py "plugins/__init__.py"
+    }
+    formats = library "Song formats and adapters" {
+      #owned, #upstream
+      description "Reusable data models and readers bridge archive/manifest/XML/SNG inputs to normalized browser wire data."
+      technology "Python dataclasses; XML; JSON; YAML"
+      metadata {
+        sourcePaths ["lib/song.py", "lib/psarc.py", "lib/sloppak.py"]
+        ownership "Repository-maintained implementation in inspected tree"
+      }
+      link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/song.py "lib/song.py"
+      link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/psarc.py "lib/psarc.py"
+      link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/sloppak.py "lib/sloppak.py"
+      song = subsystem "Arrangement model, XML parser and wire protocol" {
+        #owned
+        description "Models notes/chords/techniques, templates, beats, sections, anchors, hand shapes and phrase levels. Parses each XML difficulty level once, slices by phrase windows, combines maximum-difficulty chart data and serializes/deserializes wire forms. Song loading converts missing instrumental SNG to XML and supplements metadata/names from manifests."
+        technology "ElementTree; bisect; dataclasses"
+        metadata {
+          sourcePaths ["lib/song.py", "lib/tunings.py"]
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/song.py "lib/song.py"
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/tunings.py "lib/tunings.py"
+      }
+      psarc = subsystem "PSARC reading and archive writing" {
+        #owned
+        description "psarc.py parses/decrypts TOC, extracts zlib/raw blocks and reads matching entries directly into memory; patcher.py provides a separate unpacker and encrypted-TOC packer plus an App-ID rewrite/copy CLI. These coexist and callers use the appropriate import."
+        technology "AES; zlib; binary records; filesystem"
+        metadata {
+          sourcePaths ["lib/psarc.py", "lib/patcher.py"]
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/psarc.py "lib/psarc.py"
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/patcher.py "lib/patcher.py"
+      }
+      sloppak = subsystem "Sloppak manifests and unpack cache" {
+        #owned
+        description "Accepts ZIP or directory packages, reads YAML metadata without full extraction for indexing, resolves cached source directories by mtime/size, loads arrangement JSON with manifest overrides and optional lyrics/stem descriptors into the common Song model."
+        technology "zipfile; PyYAML; JSON"
+        metadata {
+          sourcePaths ["lib/sloppak.py"]
+          state "Locked source-directory cache and unpacked files"
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/sloppak.py "lib/sloppak.py"
+      }
+      vocals = subsystem "Packed SNG lyric decoder" {
+        #owned
+        description "Decrypts PC/Mac AES-CTR vocals payloads, decompresses records and converts timed lyric entries to the highway wire shape. Instrumental SNG conversion is delegated separately to RsCli."
+        technology "AES-CTR; zlib; struct"
+        metadata {
+          sourcePaths ["lib/sng_vocals.py"]
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/sng_vocals.py "lib/sng_vocals.py"
+      }
+      rscli = application "Instrumental XML/SNG adapter" {
+        #owned
+        description "F# command dispatcher calls Rocksmith2014.NET conversion/read/write APIs, choosing PC/Mac for SNG reading and PC for encrypted output. The project references upstream projects supplied by Docker build."
+        technology "F#; .NET 10"
+        metadata {
+          sourcePaths ["rscli/Program.fs", "rscli/RsCli.fsproj"]
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/rscli/Program.fs "rscli/Program.fs"
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/rscli/RsCli.fsproj "rscli/RsCli.fsproj"
+      }
+    }
+    conversion = library "Import, export and audio processing" {
+      #owned, #upstream
+      description "Library APIs and standalone tools for Guitar Pro/MIDI, CDLC packaging, Sloppak creation, retuning and stem separation. These APIs are not all wired to built-in HTTP routes; plugins can consume them."
+      technology "Python; external audio tools"
+      metadata {
+        sourcePaths ["lib/gp2rs.py", "lib/cdlc_builder.py", "lib/sloppak_convert.py"]
+        ownership "Repository-maintained implementation in inspected tree"
+      }
+      link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/gp2rs.py "lib/gp2rs.py"
+      link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/cdlc_builder.py "lib/cdlc_builder.py"
+      link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/sloppak_convert.py "lib/sloppak_convert.py"
+      importers = subsystem "Guitar Pro and MIDI chart conversion" {
+        #owned
+        description "Guitar Pro conversion builds tempo maps, instrument/track choices, beats/sections, techniques, chords and arrangement XML; piano/drums encode MIDI pitches through string/fret fields. MIDI import merges tempo events, pairs overlapping notes FIFO, honors channel selection and sustain pedal, and emits Keys wire arrangements."
+        technology "pyguitarpro; mido; XML/JSON"
+        metadata {
+          sourcePaths ["lib/gp2rs.py", "lib/midi_import.py"]
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/gp2rs.py "lib/gp2rs.py"
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/midi_import.py "lib/midi_import.py"
+      }
+      synthesis = subsystem "Guitar Pro MIDI and rendered audio" {
+        #owned
+        description "Maps Guitar Pro tracks, programs, controllers, tempo changes and notes to MIDI, discovers a SoundFont, invokes FluidSynth to WAV and ffmpeg to OGG, and cleans temporary MIDI. Supports optional standard-tuning pitch generation."
+        technology "MIDIUtil; FluidSynth; ffmpeg"
+        metadata {
+          sourcePaths ["lib/gp2midi.py"]
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/gp2midi.py "lib/gp2midi.py"
+      }
+      audio = subsystem "WEM browser conversion and extraction helper" {
+        #owned
+        description "Finds largest WEM first and tries vgmstream WAV/MP3, direct ffmpeg MP3/WAV and ww2ogg in order. A separate pure-Python wem_decode helper extracts already embedded Ogg pages from RIFF data; the normal audio converter does not call that helper."
+        technology "subprocess; RIFF/Ogg parsing"
+        metadata {
+          sourcePaths ["lib/audio.py", "lib/wem_decode.py"]
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/audio.py "lib/audio.py"
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/wem_decode.py "lib/wem_decode.py"
+      }
+      packaging = subsystem "CDLC package construction" {
+        #owned
+        description "Combines arrangement XML and RsCli-generated SNG with manifests, aggregate graph, XBlock, showlights, artwork and audio, writes placeholder soundbanks and an App ID, then packs PSARC. Temporary build directories are cleaned on return/error."
+        technology "XML/JSON; Pillow; ffmpeg; RsCli"
+        metadata {
+          sourcePaths ["lib/cdlc_builder.py"]
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/cdlc_builder.py "lib/cdlc_builder.py"
+      }
+      retune = subsystem "E-standard archive transformation" {
+        #owned
+        description "Checks uniform nonstandard tuning, decodes and pitch-shifts WEM audio using external tools, zeros tuning metadata in XML/JSON and repacks an output archive. It does not implement a general target-tuning converter."
+        technology "subprocess; XML/JSON; PSARC"
+        metadata {
+          sourcePaths ["lib/retune.py"]
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/retune.py "lib/retune.py"
+      }
+      sloppak = subsystem "Sloppak conversion and stem separation" {
+        #owned
+        description "Creates normalized arrangement JSON, YAML manifest, cover/lyrics and OGG full-song stem from PSARC. Stem splitting uses a configured remote Demucs service or a local Python module, encodes results, rewrites the manifest and repacks ZIP form. Local model caches and Python import paths are set from persistent config."
+        technology "zipfile; YAML; requests; Demucs"
+        metadata {
+          sourcePaths ["lib/sloppak_convert.py"]
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/sloppak_convert.py "lib/sloppak_convert.py"
+      }
+      commands = subsystem "Standalone conversion commands" {
+        #owned
+        description "scripts/psarc_to_sloppak.py implements its own argparse-driven conversion workflow using archive/song/audio helpers. scripts/split_stems.py independently implements local Demucs splitting and manifest/ZIP updates. They coexist with the newer reusable conversion module."
+        technology "argparse; Python subprocess"
+        metadata {
+          sourcePaths ["scripts/psarc_to_sloppak.py", "scripts/split_stems.py"]
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/scripts/psarc_to_sloppak.py "scripts/psarc_to_sloppak.py"
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/scripts/split_stems.py "scripts/split_stems.py"
+      }
+    }
+    engineering = subsystem "Deployment and validation tooling" {
+      #owned, #build, #test
+      description "Docker builds the tracked F# adapter inside an externally cloned Rocksmith2014.NET tree and installs media tools, then runs uvicorn with config/DLC volumes. Compose variants configure mounts and architecture. pytest suites exercise parser, import, plugin, settings and format behavior. The Tailwind rebuild script references a config/source/generated CSS that are not present in this tracked tree; it is a maintainer command, not an observed app build."
+      technology "Docker; .NET SDK; pytest; shell"
+      metadata {
+        sourcePaths ["Dockerfile", "docker-compose.yml", "pyproject.toml", "scripts/build-tailwind.sh"]
+        ownership "Repository-maintained implementation in inspected tree"
+      }
+      link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/Dockerfile "Dockerfile"
+      link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/docker-compose.yml "docker-compose.yml"
+      link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/pyproject.toml "pyproject.toml"
+      scaffolding = subsystem "Feature scaffold tooling" {
+        #owned, #build
+        description "Tracked Spec Kit shell/Python commands resolve templates, inspect prerequisites and create feature/task scaffolds. Its prose prompts and historical planning material are not used as evidence of application behavior."
+        technology "Bash; Python; JSON/YAML"
+        metadata {
+          sourcePaths [".specify/scripts/bash/common.sh", ".specify/scripts/bash/markdown_sections.py"]
+          ownership "Repository-maintained implementation in inspected tree"
+        }
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/.specify/scripts/bash/common.sh ".specify/scripts/bash/common.sh"
+        link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/.specify/scripts/bash/markdown_sections.py ".specify/scripts/bash/markdown_sections.py"
+      }
+    }
+  }
+  media_tools = externalProcess "Audio and synthesis processes" {
+    #external
+    description "External vgmstream, ffmpeg, ww2ogg, FluidSynth and SoundFont installation supply decoding, encoding, pitch shifting and synthesis."
+    technology "CLI subprocesses"
+    metadata {
+      ownership "External dependency; implementation is outside this repository"
+    }
+  }
+  rocksmith = externalProcess "Rocksmith2014.NET" {
+    #external
+    description "External library source fetched by Docker and referenced by the tracked RsCli project."
+    technology "F#/C# project APIs"
+    metadata {
+      ownership "External dependency; implementation is outside this repository"
+    }
+  }
+  demucs = externalService "Demucs runtime/service" {
+    #external
+    description "Optional local Python module or configured HTTP separation service returns instrument stems."
+    technology "Python subprocess or HTTP jobs"
+    metadata {
+      ownership "External dependency; implementation is outside this repository"
+    }
+  }
+  plugin_code = externalService "Installed plugin packages" {
+    #external
+    description "User/built-in plugin directories provide manifests, executable Python routes, JavaScript and HTML; no such package implementation is tracked here beyond the loader."
+    technology "Python setup API; browser scripts"
+    metadata {
+      ownership "External dependency; implementation is outside this repository"
+    }
+  }
+  song_files = externalService "User song library and persistent config" {
+    #external
+    description "PSARC/Sloppak inputs, audio/art/extraction/model caches, SQLite and config JSON live outside tracked source."
+    technology "Filesystem"
+    metadata {
+      ownership "External dependency; implementation is outside this repository"
+    }
+  }
+  project.browser.library -> project.service.catalogue "searches catalogue, edits metadata/art and favorites" {
+    metadata { evidence ["static/app.js:loadGridPage, loadTreeView, toggleFavorite, saveEditModal"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/app.js "static/app.js:loadGridPage, loadTreeView, toggleFavorite, saveEditModal"
+  }
+  project.browser.library -> project.service.lifecycle "loads settings and requests/polls scans" {
+    metadata { evidence ["static/app.js:loadSettings, saveSettings, rescanLibrary"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/app.js "static/app.js:loadSettings, saveSettings, rescanLibrary"
+  }
+  project.browser.library -> project.service.retuning "opens retuning progress session" {
+    metadata { evidence ["static/app.js:retuneSong"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/app.js "static/app.js:retuneSong"
+  }
+  project.browser.playback -> project.browser.protocol "connects/reconnects chart and supplies audio time" {
+    metadata { evidence ["static/app.js:playSong, changeArrangement, time-sync interval"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/app.js "static/app.js:playSong, changeArrangement, time-sync interval"
+  }
+  project.browser.playback -> project.service.catalogue "loads/saves/deletes practice loops" {
+    metadata { evidence ["static/app.js:loadSavedLoops, saveCurrentLoop"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/app.js "static/app.js:loadSavedLoops, saveCurrentLoop"
+  }
+  project.browser.protocol -> project.service.streaming "receives typed arrangement stream and media URLs" {
+    metadata { evidence ["static/highway.js:connect"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/highway.js "static/highway.js:connect"
+  }
+  project.browser.protocol -> project.browser.rendering "supplies filtered chart bundle and timing" {
+    metadata { evidence ["static/highway.js:_makeBundle, _rebuildMasteryFilter, draw"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/highway.js "static/highway.js:_makeBundle, _rebuildMasteryFilter, draw"
+  }
+  project.browser.extensions -> project.browser.rendering "selects renderer objects and draw hooks" {
+    metadata { evidence ["static/app.js:setViz, _autoMatchViz"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/app.js "static/app.js:setViz, _autoMatchViz"
+  }
+  project.browser.extensions -> project.plugins "loads plugin discovery and UI assets" {
+    metadata { evidence ["static/app.js:loadPlugins"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/static/app.js "static/app.js:loadPlugins"
+  }
+  project.service.lifecycle -> project.service.catalogue "updates scan metadata and removes missing files" {
+    metadata { evidence ["server.py:_background_scan"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py:_background_scan"
+  }
+  project.service.lifecycle -> project.plugins "loads routes with shared database and path context" {
+    metadata { evidence ["server.py:startup_events"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py:startup_events"
+  }
+  project.plugins -> plugin_code "installs requirements and invokes setup in process" {
+    metadata { evidence ["plugins/__init__.py:load_plugins"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/plugins/__init__.py "plugins/__init__.py:load_plugins"
+  }
+  project.service.lifecycle -> project.formats.psarc "reads selected archive entries for fast scan" {
+    metadata { evidence ["server.py:_extract_meta_fast"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py:_extract_meta_fast"
+  }
+  project.service.lifecycle -> project.formats.sloppak "reads Sloppak metadata" {
+    metadata { evidence ["server.py:_extract_meta_for_file"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py:_extract_meta_for_file"
+  }
+  project.service.streaming -> project.formats.psarc "extracts uncached song archive" {
+    metadata { evidence ["server.py:_get_or_extract"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py:_get_or_extract"
+  }
+  project.service.streaming -> project.formats.song "parses and serializes arrangement chunks" {
+    metadata { evidence ["server.py:_get_or_extract, highway_ws"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py:_get_or_extract, highway_ws"
+  }
+  project.service.streaming -> project.formats.sloppak "loads package and resolves stem assets" {
+    metadata { evidence ["server.py:highway_ws, serve_sloppak_file"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py:highway_ws, serve_sloppak_file"
+  }
+  project.service.streaming -> project.formats.vocals "decodes packed lyrics when XML is absent" {
+    metadata { evidence ["server.py:highway_ws"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py:highway_ws"
+  }
+  project.service.streaming -> project.conversion.audio "decodes WEM into browser-playable cache" {
+    metadata { evidence ["server.py:highway_ws"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py:highway_ws"
+  }
+  project.service.retuning -> project.conversion.retune "calls E-standard converter and caches result" {
+    metadata { evidence ["server.py:ws_retune"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py:ws_retune"
+  }
+  project.formats.sloppak -> project.formats.song "loads normalized arrangements from wire JSON" {
+    metadata { evidence ["lib/sloppak.py:load_song"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/sloppak.py "lib/sloppak.py:load_song"
+  }
+  project.formats.song -> project.formats.rscli "converts instrumental packed SNG to XML" {
+    metadata { evidence ["lib/song.py:_convert_sng_to_xml"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/song.py "lib/song.py:_convert_sng_to_xml"
+  }
+  project.formats.rscli -> rocksmith "calls packed SNG and instrumental conversion APIs" {
+    metadata { evidence ["rscli/Program.fs"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/rscli/Program.fs "rscli/Program.fs"
+  }
+  project.conversion.synthesis -> media_tools "renders MIDI and encodes audio" {
+    metadata { evidence ["lib/gp2midi.py:render_midi_to_audio"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/gp2midi.py "lib/gp2midi.py:render_midi_to_audio"
+  }
+  project.conversion.audio -> media_tools "tries installed WEM decoders/encoders" {
+    metadata { evidence ["lib/audio.py:convert_wem"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/audio.py "lib/audio.py:convert_wem"
+  }
+  project.conversion.packaging -> project.formats.rscli "creates encrypted instrumental SNG" {
+    metadata { evidence ["lib/cdlc_builder.py"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/cdlc_builder.py "lib/cdlc_builder.py"
+  }
+  project.conversion.packaging -> project.formats.psarc "packs complete CDLC directory" {
+    metadata { evidence ["lib/cdlc_builder.py:pack_psarc"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/cdlc_builder.py "lib/cdlc_builder.py:pack_psarc"
+  }
+  project.conversion.retune -> project.formats.psarc "unpacks and repacks transformed archive" {
+    metadata { evidence ["lib/retune.py:retune_to_standard"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/retune.py "lib/retune.py:retune_to_standard"
+  }
+  project.conversion.retune -> media_tools "decodes and pitch-shifts audio" {
+    metadata { evidence ["lib/retune.py"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/retune.py "lib/retune.py"
+  }
+  project.conversion.sloppak -> project.formats.song "serializes normalized song and arrangements" {
+    metadata { evidence ["lib/sloppak_convert.py:convert_psarc_to_sloppak"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/sloppak_convert.py "lib/sloppak_convert.py:convert_psarc_to_sloppak"
+  }
+  project.conversion.sloppak -> project.formats.psarc "extracts source archive" {
+    metadata { evidence ["lib/sloppak_convert.py:convert_psarc_to_sloppak"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/sloppak_convert.py "lib/sloppak_convert.py:convert_psarc_to_sloppak"
+  }
+  project.conversion.sloppak -> media_tools "encodes browser OGG stems" {
+    metadata { evidence ["lib/sloppak_convert.py:_wem_to_ogg, _encode_ogg"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/sloppak_convert.py "lib/sloppak_convert.py:_wem_to_ogg, _encode_ogg"
+  }
+  project.conversion.sloppak -> demucs "runs local separation or uploads/polls/downloads stems" {
+    metadata { evidence ["lib/sloppak_convert.py:_run_demucs, _run_demucs_remote"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/lib/sloppak_convert.py "lib/sloppak_convert.py:_run_demucs, _run_demucs_remote"
+  }
+  project.conversion.commands -> project.formats.song "converts normalized arrangement data" {
+    metadata { evidence ["scripts/psarc_to_sloppak.py:convert"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/scripts/psarc_to_sloppak.py "scripts/psarc_to_sloppak.py:convert"
+  }
+  project.conversion.commands -> demucs "invokes standalone stem separation" {
+    metadata { evidence ["scripts/split_stems.py:_run_demucs"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/scripts/split_stems.py "scripts/split_stems.py:_run_demucs"
+  }
+  project.service.catalogue -> song_files "persists library index, favorites, loops and art" {
+    metadata { evidence ["server.py:MetadataDB, upload_song_art_b64"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py:MetadataDB, upload_song_art_b64"
+  }
+  project.service.streaming -> song_files "reads source packages and manages extraction/audio caches" {
+    metadata { evidence ["server.py:_get_or_extract, serve_audio"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/server.py "server.py:_get_or_extract, serve_audio"
+  }
+  project.engineering -> rocksmith "clones upstream source and publishes adapter" {
+    metadata { evidence ["Dockerfile"] }
+    link https://github.com/dzackgarza/slopsmith/blob/c3be92c3828a6af54653b117a88b8561ca52e57e/Dockerfile "Dockerfile"
+  }
+}
+
+views {
+  view index {
+    title "Repository and external boundaries"
+    include project, media_tools, rocksmith, demucs, plugin_code, song_files
+    autoLayout TopBottom
+  }
+  view subsystems of project {
+    title "Major subsystems"
+    include project.service, project.browser, project.plugins, project.formats, project.conversion, project.engineering
+    autoLayout TopBottom
+  }
+  view playback {
+    title "Index, streaming and browser playback"
+    include project.service.lifecycle, project.service.catalogue, project.service.streaming, project.browser.library, project.browser.playback, project.browser.protocol, project.browser.rendering
+    autoLayout TopBottom
+  }
+  view format_pipeline {
+    title "Format adapters and conversion"
+    include project.formats.song, project.formats.psarc, project.formats.sloppak, project.formats.vocals, project.formats.rscli, project.conversion.importers, project.conversion.synthesis, project.conversion.packaging, rocksmith, media_tools
+    autoLayout TopBottom
+  }
+  view extension_lifecycle {
+    title "Plugins and external processing"
+    include project.plugins, project.browser.extensions, project.browser.rendering, plugin_code, project.conversion.sloppak, demucs
+    autoLayout TopBottom
+  }
+}

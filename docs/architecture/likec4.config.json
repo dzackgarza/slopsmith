@@ -1,0 +1,8 @@
+{
+  "$schema": "https://likec4.dev/schemas/config.json",
+  "name": "slopsmith",
+  "title": "Slopsmith architecture",
+  "metadata": {
+    "description": "Source-derived semantic architecture at c3be92c3828a6af54653b117a88b8561ca52e57e"
+  }
+}
